@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>ClipFlotante · videoclips mudos en mini ventana</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --panel2: #1f232c; --line: #2a2f3a;
+    --text: #e8eaf0; --muted: #8b93a5; --accent: #ff4d6d; --accent2: #ff8fa3;
+    --radius: 10px;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  button, input, textarea { font: inherit; color: inherit; }
+  button {
+    background: var(--panel2); border: 1px solid var(--line); border-radius: 8px;
+    padding: 6px 10px; cursor: pointer;
+  }
+  button:hover { border-color: var(--muted); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.primary:hover { background: var(--accent2); }
+  button.on { border-color: var(--accent); color: var(--accent2); }
+  button.icon { padding: 4px 8px; min-width: 32px; }
+  button:disabled { opacity: .4; cursor: default; }
+  input, textarea {
+    background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; width: 100%;
+  }
+  input:focus, textarea:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+  header {
+    display: flex; align-items: center; gap: 12px; padding: 10px 16px;
+    border-bottom: 1px solid var(--line); background: var(--panel);
+  }
+  header h1 { font-size: 16px; margin: 0; flex: 1; }
+  header h1 span { color: var(--accent); }
+
+  .layout { display: grid; grid-template-columns: 260px 1fr; height: calc(100% - 53px); }
+  aside { border-right: 1px solid var(--line); background: var(--panel); padding: 14px; overflow: auto; }
+  aside h2, .section-title { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 8px; }
+  #playlists { list-style: none; margin: 0 0 12px; padding: 0; }
+  #playlists li button {
+    width: 100%; text-align: left; display: flex; justify-content: space-between; gap: 8px;
+    background: transparent; border-color: transparent; margin-bottom: 2px;
+  }
+  #playlists li button:hover { background: var(--panel2); }
+  #playlists li button.active { background: var(--panel2); border-color: var(--line); }
+  #playlists .count { color: var(--muted); }
+  #playlists .playing-dot { color: var(--accent); }
+  .row { display: flex; gap: 6px; }
+
+  main { overflow: auto; padding: 16px 20px; }
+  .player-area { max-width: 900px; }
+  #stage {
+    position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000;
+    border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line);
+  }
+  #playerHost, #playerHost > * { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  #stageEmpty {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: var(--muted); text-align: center; padding: 20px;
+  }
+  #pipPlaceholder {
+    display: none; width: 100%; aspect-ratio: 16 / 9; border-radius: var(--radius);
+    border: 1px dashed var(--line); align-items: center; justify-content: center; flex-direction: column; gap: 10px;
+    color: var(--muted);
+  }
+  body.in-pip #pipPlaceholder { display: flex; }
+
+  #controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 10px 0 18px; }
+  #nowPlaying { flex: 1; min-width: 120px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #nowPlaying b { color: var(--text); font-weight: 600; }
+  .muted-badge { font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 2px 8px; }
+
+  .pl-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .pl-head h2 { margin: 0; font-size: 20px; flex: 1; overflow-wrap: anywhere; }
+  #addForm { display: flex; gap: 8px; margin-bottom: 6px; align-items: flex-start; }
+  #addForm textarea { resize: vertical; min-height: 38px; height: 38px; }
+  .hint { color: var(--muted); font-size: 12px; margin: 0 0 12px; }
+  #msg { max-width: 900px; min-height: 18px; font-size: 13px; color: var(--accent2); margin-bottom: 8px; }
+
+  #videos { list-style: none; padding: 0; margin: 0; max-width: 900px; }
+  #videos li {
+    display: flex; align-items: center; gap: 10px; padding: 6px; border-radius: 8px;
+    border: 1px solid transparent; cursor: grab;
+  }
+  #videos li:hover { background: var(--panel); }
+  #videos li.current { background: var(--panel2); border-color: var(--accent); }
+  #videos li.drag-over { border-top: 2px solid var(--accent); }
+  #videos li.broken .vtitle { color: var(--muted); text-decoration: line-through; }
+  #videos img { width: 96px; height: 54px; object-fit: cover; border-radius: 6px; background: #000; flex: none; }
+  #videos .num { width: 22px; text-align: right; color: var(--muted); flex: none; }
+  #videos .vtitle { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #videos .vtitle small { display: block; color: var(--muted); }
+  #videos .actions { display: flex; gap: 4px; flex: none; }
+  .empty { color: var(--muted); padding: 20px 6px; }
+
+  /* Mini ventana (Document Picture-in-Picture) */
+  body.pip { background: #000; overflow: hidden; display: flex; flex-direction: column; height: 100vh; }
+  body.pip #stage { flex: 1; aspect-ratio: auto; border: 0; border-radius: 0; height: auto; }
+  body.pip #controls { margin: 0; padding: 4px 6px; background: var(--panel); gap: 4px; flex-wrap: nowrap; }
+  body.pip #controls .hide-pip { display: none; }
+  body.pip #nowPlaying { font-size: 12px; }
+  body:not(.pip) #controls .only-pip { display: none; }
+
+  @media (max-width: 720px) {
+    .layout { grid-template-columns: 1fr; height: auto; }
+    aside { border-right: 0; border-bottom: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Clip<span>Flotante</span></h1>
+  <button id="exportBtn" title="Descargar una copia de tus playlists">Exportar</button>
+  <button id="importBtn" title="Añadir playlists desde un archivo exportado">Importar</button>
+  <input id="importFile" type="file" accept="application/json,.json" hidden>
+</header>
+
+<div class="layout">
+  <aside>
+    <h2>Playlists</h2>
+    <ul id="playlists"></ul>
+    <form id="newPlForm" class="row">
+      <input id="newPlName" placeholder="Nueva playlist…" maxlength="60" aria-label="Nombre de la nueva playlist">
+      <button class="icon" title="Crear playlist">+</button>
+    </form>
+  </aside>
+
+  <main>
+    <div class="player-area">
+      <div id="pipPlaceholder">
+        <div>El vídeo se está reproduciendo en la mini ventana.</div>
+        <button id="pipBackBtn">Traer de vuelta aquí</button>
+      </div>
+      <div id="stage">
+        <div id="playerHost"></div>
+        <div id="stageEmpty">Añade videoclips a una playlist y pulsa ▶ para empezar.</div>
+      </div>
+      <div id="controls">
+        <button class="icon" id="prevBtn" title="Anterior">⏮</button>
+        <button class="icon" id="playBtn" title="Reproducir / pausa">▶</button>
+        <button class="icon" id="nextBtn" title="Siguiente">⏭</button>
+        <button class="icon hide-pip" id="shuffleBtn" title="Aleatorio">🔀</button>
+        <button class="icon hide-pip" id="loopBtn" title="Repetir la playlist">🔁</button>
+        <span id="nowPlaying"></span>
+        <span class="muted-badge hide-pip" title="Los vídeos se reproducen siempre sin sonido">🔇 sin sonido</span>
+        <button class="primary hide-pip" id="pipBtn" title="Abrir el vídeo en una ventana pequeña siempre visible">Mini ventana</button>
+        <button class="icon only-pip" id="pipCloseBtn" title="Volver a la ventana principal">⤢</button>
+      </div>
+    </div>
+
+    <div id="msg" role="status"></div>
+    <section id="plView"></section>
+  </main>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // ---------- Estado y almacenamiento ----------
+  const STORE_KEY = 'clipflotante.v1';
+  const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+
+  function loadState() {
+    try {
+      const s = JSON.parse(localStorage.getItem(STORE_KEY));
+      if (s && Array.isArray(s.playlists)) return s;
+    } catch (_) { /* estado corrupto: se empieza de cero */ }
+    const first = { id: uid(), name: 'Mi playlist', videos: [] };
+    return { playlists: [first], activeId: first.id, settings: { shuffle: false, loop: true } };
+  }
+  const state = loadState();
+  state.settings = Object.assign({ shuffle: false, loop: true }, state.settings);
+  const save = () => localStorage.setItem(STORE_KEY, JSON.stringify(state));
+
+  // Lo que suena ahora (no se guarda: cada sesión empieza parada)
+  const playing = { plId: null, vUid: null };
+
+  // Elementos que pueden moverse a la mini ventana: se guardan por referencia
+  const els = {};
+  ['stage', 'controls', 'playerHost', 'stageEmpty', 'prevBtn', 'playBtn', 'nextBtn', 'shuffleBtn',
+   'loopBtn', 'nowPlaying', 'pipBtn', 'pipCloseBtn'].forEach((id) => { els[id] = document.getElementById(id); });
+  const $ = (sel) => {
+    const m = /^#([\w-]+)$/.exec(sel);
+    return (m && els[m[1]]) || document.querySelector(sel);
+  };
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const getPl = (id) => state.playlists.find((p) => p.id === id);
+  const activePl = () => getPl(state.activeId) || state.playlists[0];
+
+  // ---------- Enlaces de YouTube ----------
+  const ID_RE = /^[A-Za-z0-9_-]{11}$/;
+  function parseVideoId(raw) {
+    const s = raw.trim();
+    if (!s) return null;
+    if (ID_RE.test(s)) return s;
+    let url;
+    try { url = new URL(s.startsWith('http') ? s : 'https://' + s); } catch (_) { return null; }
+    const host = url.hostname.replace(/^www\.|^m\.|^music\./, '');
+    if (host === 'youtu.be') {
+      const id = url.pathname.split('/')[1];
+      return ID_RE.test(id) ? id : null;
+    }
+    if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+      const v = url.searchParams.get('v');
+      if (v && ID_RE.test(v)) return v;
+      const m = url.pathname.match(/^\/(?:embed|shorts|live|v)\/([A-Za-z0-9_-]{11})/);
+      if (m) return m[1];
+    }
+    return null;
+  }
+
+  async function fetchTitle(videoId) {
+    try {
+      const u = 'https://www.youtube.com/oembed?format=json&url=' +
+        encodeURIComponent('https://www.youtube.com/watch?v=' + videoId);
+      const r = await fetch(u);
+      if (!r.ok) return null;
+      const j = await r.json();
+      return { title: j.title || null, author: j.author_name || '' };
+    } catch (_) { return null; }
+  }
+
+  // ---------- Reproductor de YouTube (IFrame API oficial) ----------
+  let player = null;        // instancia YT.Player
+  let playerReady = false;
+  let playerGen = 0;        // descarta eventos de reproductores ya destruidos
+  let hostWin = window;     // ventana que aloja el reproductor (principal o mini)
+  let pipWin = null;
+  let errorStreak = 0;
+
+  function loadYT(win) {
+    if (win.YT && win.YT.Player) return Promise.resolve(win.YT);
+    if (win.__ytPromise) return win.__ytPromise;
+    win.__ytPromise = new Promise((resolve) => {
+      const prev = win.onYouTubeIframeAPIReady;
+      win.onYouTubeIframeAPIReady = () => { if (prev) prev(); resolve(win.YT); };
+      const tag = win.document.createElement('script');
+      tag.src = 'https://www.youtube.com/iframe_api';
+      win.document.head.appendChild(tag);
+    });
+    return win.__ytPromise;
+  }
+
+  function destroyPlayer() {
+    playerGen++;
+    if (player) { try { player.destroy(); } catch (_) {} }
+    player = null; playerReady = false;
+    $('#playerHost').replaceChildren();
+  }
+
+  async function createPlayer(videoId, start = 0, autoplay = true) {
+    destroyPlayer();
+    const gen = playerGen;
+    const host = $('#playerHost');
+    const el = host.ownerDocument.createElement('div');
+    host.appendChild(el);
+    const YT = await loadYT(hostWin);
+    if (gen !== playerGen) return;
+    player = new YT.Player(el, {
+      width: '100%', height: '100%',
+      host: 'https://www.youtube-nocookie.com',
+      videoId,
+      playerVars: {
+        autoplay: autoplay ? 1 : 0, mute: 1, playsinline: 1, rel: 0,
+        iv_load_policy: 3, start: Math.floor(start), origin: location.origin
+      },
+      events: {
+        onReady: (e) => {
+          if (gen !== playerGen) return;
+          playerReady = true;
+          e.target.mute();
+          if (autoplay) e.target.playVideo();
+          updateControls();
+        },
+        onStateChange: (e) => { if (gen === playerGen) onStateChange(e.data); },
+        onError: (e) => { if (gen === playerGen) onPlayerError(e.data); }
+      }
+    });
+  }
+
+  function onStateChange(st) {
+    // -1 sin empezar, 0 terminado, 1 reproduciendo, 2 pausa, 3 cargando, 5 en cola
+    if (st === 1) {
+      errorStreak = 0;
+      try { if (!player.isMuted()) player.mute(); } catch (_) {}
+      const v = currentVideo();
+      if (v && (v.broken || !v.title || v.title === v.id)) {
+        let changed = !!v.broken;
+        v.broken = false;
+        try {
+          const t = player.getVideoData().title;
+          if (t && t !== v.title) { v.title = t; changed = true; }
+        } catch (_) {}
+        if (changed) { save(); render(); }
+      }
+    }
+    if (st === 0) step(1, true);
+    updateControls();
+  }
+
+  function onPlayerError(code) {
+    // 100: no existe / privado · 101 y 150: el autor no permite insertarlo · 2/5: ID o reproductor
+    const v = currentVideo();
+    const why = (code === 101 || code === 150 || code === 153)
+      ? 'el autor no permite verlo fuera de YouTube'
+      : code === 100 ? 'el vídeo no existe o es privado' : 'no se pudo reproducir';
+    if (v) { v.broken = true; save(); render(); }
+    showMsg(`Saltando «${v ? v.title : 'vídeo'}»: ${why}.`);
+    const pl = getPl(playing.plId);
+    errorStreak++;
+    if (pl && errorStreak < pl.videos.length) setTimeout(() => step(1, true), 1200);
+    else { errorStreak = 0; updateControls(); }
+  }
+
+  function currentVideo() {
+    const pl = getPl(playing.plId);
+    return pl ? pl.videos.find((v) => v.uid === playing.vUid) : null;
+  }
+
+  function playVideo(plId, vUid) {
+    const pl = getPl(plId);
+    const v = pl && pl.videos.find((x) => x.uid === vUid);
+    if (!v) return;
+    playing.plId = plId; playing.vUid = vUid;
+    $('#stageEmpty').hidden = true;
+    if (player && playerReady) {
+      player.loadVideoById(v.id);
+      player.mute();
+    } else {
+      createPlayer(v.id);
+    }
+    render();
+  }
+
+  function step(dir, auto = false) {
+    const pl = getPl(playing.plId);
+    if (!pl || !pl.videos.length) return;
+    const n = pl.videos.length;
+    const i = pl.videos.findIndex((v) => v.uid === playing.vUid);
+    let j;
+    if (state.settings.shuffle && dir > 0 && n > 1) {
+      do { j = Math.floor(Math.random() * n); } while (j === i);
+    } else {
+      j = i + dir;
+      if (j >= n) j = state.settings.loop ? 0 : -1;
+      if (j < 0) j = dir < 0 ? (state.settings.loop ? n - 1 : 0) : -1;
+    }
+    if (j === -1) {
+      if (auto) { updateControls(); return; }
+      j = 0;
+    }
+    playVideo(pl.id, pl.videos[j].uid);
+  }
+
+  function togglePlay() {
+    if (!player || !playerReady) {
+      const pl = activePl();
+      if (pl.videos.length) playVideo(pl.id, pl.videos[0].uid);
+      return;
+    }
+    const st = player.getPlayerState();
+    if (st === 1 || st === 3) player.pauseVideo(); else { player.mute(); player.playVideo(); }
+  }
+
+  // ---------- Mini ventana (Document Picture-in-Picture) ----------
+  async function openPip() {
+    if (!('documentPictureInPicture' in window)) {
+      showMsg('Tu navegador no admite la mini ventana flotante. Usa Chrome o Edge de escritorio (versión 116 o superior).');
+      return;
+    }
+    if (pipWin) { pipWin.focus(); return; }
+    const v = currentVideo();
+    let t = 0, wasPlaying = true;
+    if (player && playerReady) {
+      try { t = player.getCurrentTime(); wasPlaying = player.getPlayerState() === 1; } catch (_) {}
+    }
+    const win = await documentPictureInPicture.requestWindow({ width: 480, height: 300 });
+    pipWin = win;
+    // Copiar estilos y montar el reproductor y los controles en la mini ventana
+    for (const sheet of document.styleSheets) {
+      try {
+        const style = win.document.createElement('style');
+        style.textContent = [...sheet.cssRules].map((r) => r.cssText).join('\n');
+        win.document.head.appendChild(style);
+      } catch (_) {}
+    }
+    win.document.title = 'ClipFlotante';
+    win.document.body.className = 'pip';
+    destroyPlayer();
+    win.document.body.append($('#stage'), $('#controls'));
+    document.body.classList.add('in-pip');
+    hostWin = win;
+    if (v) createPlayer(v.id, t, wasPlaying);
+    win.addEventListener('pagehide', closePipCleanup, { once: true });
+    win.document.addEventListener('keydown', onKey);
+    updateControls();
+  }
+
+  function closePipCleanup() {
+    if (!pipWin) return;
+    const v = currentVideo();
+    let t = 0, wasPlaying = true;
+    if (player && playerReady) {
+      try { t = player.getCurrentTime(); wasPlaying = player.getPlayerState() === 1; } catch (_) {}
+    }
+    destroyPlayer();
+    const area = document.querySelector('.player-area');
+    area.append(els.stage, els.controls);
+    pipWin = null; hostWin = window;
+    document.body.classList.remove('in-pip');
+    if (v) createPlayer(v.id, t, wasPlaying);
+    updateControls();
+  }
+  function closePip() { if (pipWin) pipWin.close(); }
+
+  // ---------- Interfaz ----------
+  let msgTimer;
+  function showMsg(text) {
+    const el = document.getElementById('msg');
+    if (!el) return;
+    el.textContent = text;
+    clearTimeout(msgTimer);
+    msgTimer = setTimeout(() => { el.textContent = ''; }, 6000);
+  }
+
+  function updateControls() {
+    const v = currentVideo();
+    let st = -1;
+    try { if (player && playerReady) st = player.getPlayerState(); } catch (_) {}
+    els.playBtn.textContent = (st === 1 || st === 3) ? '⏸' : '▶';
+    els.shuffleBtn.classList.toggle('on', state.settings.shuffle);
+    els.loopBtn.classList.toggle('on', state.settings.loop);
+    const pl = getPl(playing.plId);
+    els.nowPlaying.innerHTML = v
+      ? `<b>${esc(v.title)}</b>${pl ? ' · ' + esc(pl.name) : ''}`
+      : 'Nada sonando… bueno, nada se ve 😉';
+    els.nowPlaying.title = v ? v.title : '';
+    els.stageEmpty.hidden = !!v;
+    const hasAny = !!(pl ? pl.videos.length : activePl().videos.length);
+    els.prevBtn.disabled = els.nextBtn.disabled = !pl || !pl.videos.length;
+    els.playBtn.disabled = !hasAny;
+  }
+
+  function renderSidebar() {
+    const ul = $('#playlists');
+    ul.innerHTML = state.playlists.map((p) => `
+      <li><button data-pl="${p.id}" class="${p.id === state.activeId ? 'active' : ''}">
+        <span>${p.id === playing.plId ? '<span class="playing-dot">● </span>' : ''}${esc(p.name)}</span>
+        <span class="count">${p.videos.length}</span>
+      </button></li>`).join('');
+  }
+
+  function renderPlaylist() {
+    const pl = activePl();
+    const view = $('#plView');
+    const items = pl.videos.map((v, i) => `
+      <li draggable="true" data-uid="${v.uid}" class="${v.uid === playing.vUid && pl.id === playing.plId ? 'current' : ''} ${v.broken ? 'broken' : ''}">
+        <span class="num">${i + 1}</span>
+        <img src="https://i.ytimg.com/vi/${v.id}/mqdefault.jpg" alt="" loading="lazy">
+        <span class="vtitle" title="${esc(v.title)}">${esc(v.title)}${v.author ? `<small>${esc(v.author)}</small>` : ''}${v.broken ? '<small>No se puede insertar</small>' : ''}</span>
+        <span class="actions">
+          <button class="icon" data-act="play" title="Reproducir">▶</button>
+          <button class="icon" data-act="up" title="Subir" ${i === 0 ? 'disabled' : ''}>↑</button>
+          <button class="icon" data-act="down" title="Bajar" ${i === pl.videos.length - 1 ? 'disabled' : ''}>↓</button>
+          <button class="icon" data-act="del" title="Quitar de la playlist">✕</button>
+        </span>
+      </li>`).join('');
+    view.innerHTML = `
+      <div class="pl-head">
+        <h2>${esc(pl.name)}</h2>
+        <button id="playAllBtn" class="primary" ${pl.videos.length ? '' : 'disabled'}>▶ Reproducir</button>
+        <button id="renameBtn">Renombrar</button>
+        <button id="deletePlBtn">Borrar</button>
+      </div>
+      <form id="addForm">
+        <textarea id="addInput" placeholder="Pega uno o varios enlaces de YouTube (uno por línea)" aria-label="Enlaces de YouTube"></textarea>
+        <button class="primary">Añadir</button>
+      </form>
+      <p class="hint">Arrastra los vídeos para cambiar el orden. Se guardan en este navegador; usa «Exportar» para tener una copia.</p>
+      ${pl.videos.length ? `<ul id="videos">${items}</ul>` : '<div class="empty">Esta playlist está vacía. Pega arriba un enlace de un videoclip de YouTube.</div>'}`;
+  }
+
+  function render() { renderSidebar(); renderPlaylist(); updateControls(); }
+
+  // ---------- Acciones ----------
+  async function addVideos(text) {
+    const pl = activePl();
+    const lines = text.split(/[\s,]+/).filter(Boolean);
+    const ids = []; const bad = [];
+    for (const l of lines) { const id = parseVideoId(l); id ? ids.push(id) : bad.push(l); }
+    const added = [];
+    for (const id of ids) {
+      if (pl.videos.some((v) => v.id === id)) continue;
+      const v = { uid: uid(), id, title: id, author: '' };
+      pl.videos.push(v); added.push(v);
+    }
+    save(); render();
+    const parts = [];
+    if (added.length) parts.push(`${added.length} añadido${added.length > 1 ? 's' : ''}`);
+    if (ids.length - added.length) parts.push(`${ids.length - added.length} ya estaba${ids.length - added.length > 1 ? 'n' : ''}`);
+    if (bad.length) parts.push(`${bad.length} enlace${bad.length > 1 ? 's' : ''} no reconocido${bad.length > 1 ? 's' : ''}`);
+    if (parts.length) showMsg(parts.join(' · '));
+    // Títulos en segundo plano
+    await Promise.all(added.map(async (v) => {
+      const info = await fetchTitle(v.id);
+      if (info && info.title) { v.title = info.title; v.author = info.author; }
+    }));
+    if (added.length) { save(); render(); }
+  }
+
+  function moveVideo(pl, from, to) {
+    if (to < 0 || to >= pl.videos.length || from === to) return;
+    const [v] = pl.videos.splice(from, 1);
+    pl.videos.splice(to, 0, v);
+    save(); render();
+  }
+
+  function removeVideo(pl, vUid) {
+    const i = pl.videos.findIndex((v) => v.uid === vUid);
+    if (i < 0) return;
+    const isCurrent = pl.id === playing.plId && vUid === playing.vUid;
+    if (isCurrent && pl.videos.length > 1) step(1);
+    pl.videos.splice(i, 1);
+    if (isCurrent && !pl.videos.length) { destroyPlayer(); playing.plId = playing.vUid = null; }
+    save(); render();
+  }
+
+  // Barra lateral
+  $('#playlists').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-pl]');
+    if (!b) return;
+    state.activeId = b.dataset.pl; save(); render();
+  });
+  $('#newPlForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const name = $('#newPlName').value.trim();
+    if (!name) return;
+    const p = { id: uid(), name, videos: [] };
+    state.playlists.push(p); state.activeId = p.id;
+    $('#newPlName').value = '';
+    save(); render();
+    document.getElementById('addInput').focus();
+  });
+
+  // Vista de playlist (delegación de eventos)
+  const plView = $('#plView');
+  plView.addEventListener('submit', (e) => {
+    if (e.target.id !== 'addForm') return;
+    e.preventDefault();
+    const input = document.getElementById('addInput');
+    const text = input.value;
+    input.value = '';
+    addVideos(text);
+  });
+  plView.addEventListener('keydown', (e) => {
+    if (e.target.id === 'addInput' && e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      document.getElementById('addForm').requestSubmit();
+    }
+  });
+  plView.addEventListener('click', (e) => {
+    const pl = activePl();
+    const t = e.target;
+    if (t.id === 'playAllBtn' && pl.videos.length) {
+      const first = state.settings.shuffle ? pl.videos[Math.floor(Math.random() * pl.videos.length)] : pl.videos[0];
+      playVideo(pl.id, first.uid); return;
+    }
+    if (t.id === 'renameBtn') {
+      const name = prompt('Nuevo nombre de la playlist:', pl.name);
+      if (name && name.trim()) { pl.name = name.trim().slice(0, 60); save(); render(); }
+      return;
+    }
+    if (t.id === 'deletePlBtn') {
+      if (!confirm(`¿Borrar la playlist «${pl.name}» y sus ${pl.videos.length} vídeos? No se puede deshacer (salvo que tengas una copia exportada).`)) return;
+      if (playing.plId === pl.id) { destroyPlayer(); playing.plId = playing.vUid = null; }
+      state.playlists = state.playlists.filter((p) => p.id !== pl.id);
+      if (!state.playlists.length) state.playlists.push({ id: uid(), name: 'Mi playlist', videos: [] });
+      state.activeId = state.playlists[0].id;
+      save(); render(); return;
+    }
+    const li = t.closest('#videos li');
+    if (!li) return;
+    const vUid = li.dataset.uid;
+    const idx = pl.videos.findIndex((v) => v.uid === vUid);
+    const act = t.closest('button') && t.closest('button').dataset.act;
+    if (act === 'up') moveVideo(pl, idx, idx - 1);
+    else if (act === 'down') moveVideo(pl, idx, idx + 1);
+    else if (act === 'del') removeVideo(pl, vUid);
+    else playVideo(pl.id, vUid);
+  });
+
+  // Arrastrar y soltar para reordenar
+  let dragUid = null;
+  plView.addEventListener('dragstart', (e) => {
+    const li = e.target.closest('#videos li');
+    if (!li) return;
+    dragUid = li.dataset.uid;
+    e.dataTransfer.effectAllowed = 'move';
+  });
+  plView.addEventListener('dragover', (e) => {
+    const li = e.target.closest('#videos li');
+    if (!li || !dragUid) return;
+    e.preventDefault();
+    plView.querySelectorAll('.drag-over').forEach((x) => x.classList.remove('drag-over'));
+    li.classList.add('drag-over');
+  });
+  plView.addEventListener('drop', (e) => {
+    const li = e.target.closest('#videos li');
+    if (!li || !dragUid) return;
+    e.preventDefault();
+    const pl = activePl();
+    const from = pl.videos.findIndex((v) => v.uid === dragUid);
+    const to = pl.videos.findIndex((v) => v.uid === li.dataset.uid);
+    dragUid = null;
+    moveVideo(pl, from, to);
+  });
+  plView.addEventListener('dragend', () => {
+    dragUid = null;
+    plView.querySelectorAll('.drag-over').forEach((x) => x.classList.remove('drag-over'));
+  });
+
+  // Controles del reproductor (funcionan también dentro de la mini ventana)
+  els.prevBtn.addEventListener('click', () => step(-1));
+  els.nextBtn.addEventListener('click', () => step(1));
+  els.playBtn.addEventListener('click', togglePlay);
+  els.shuffleBtn.addEventListener('click', () => { state.settings.shuffle = !state.settings.shuffle; save(); updateControls(); });
+  els.loopBtn.addEventListener('click', () => { state.settings.loop = !state.settings.loop; save(); updateControls(); });
+  els.pipBtn.addEventListener('click', () => {
+    if (!currentVideo()) {
+      const pl = activePl();
+      if (pl.videos.length) playVideo(pl.id, pl.videos[0].uid);
+    }
+    openPip().catch((err) => showMsg('No se pudo abrir la mini ventana: ' + err.message));
+  });
+  els.pipCloseBtn.addEventListener('click', closePip);
+  $('#pipBackBtn').addEventListener('click', closePip);
+
+  // Exportar / importar
+  $('#exportBtn').addEventListener('click', () => {
+    const data = { app: 'ClipFlotante', version: 1, exportedAt: new Date().toISOString(),
+      playlists: state.playlists.map((p) => ({ name: p.name, videos: p.videos.map(({ id, title, author }) => ({ id, title, author })) })) };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `clipflotante-playlists-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+  $('#importBtn').addEventListener('click', () => $('#importFile').click());
+  $('#importFile').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      const pls = Array.isArray(data.playlists) ? data.playlists : [];
+      let count = 0;
+      for (const p of pls) {
+        if (!p || typeof p.name !== 'string' || !Array.isArray(p.videos)) continue;
+        const videos = p.videos
+          .filter((v) => v && ID_RE.test(v.id))
+          .map((v) => ({ uid: uid(), id: v.id, title: String(v.title || v.id).slice(0, 200), author: String(v.author || '').slice(0, 100) }));
+        state.playlists.push({ id: uid(), name: p.name.slice(0, 60), videos });
+        count++;
+      }
+      save(); render();
+      showMsg(count ? `Importadas ${count} playlist${count > 1 ? 's' : ''} (se añaden a las que ya tenías).` : 'El archivo no contiene playlists válidas.');
+    } catch (_) {
+      showMsg('No se pudo leer el archivo. ¿Es un JSON exportado desde ClipFlotante?');
+    }
+  });
+
+  // Atajos de teclado (fuera de los campos de texto)
+  function onKey(e) {
+    if (/^(INPUT|TEXTAREA)$/.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'n') step(1);
+    else if (e.key === 'p') step(-1);
+    else if (e.key === 'k') togglePlay();
+    else if (e.key === 'm') els.pipBtn.click();
+  }
+  document.addEventListener('keydown', onKey);
+
+  // Avisos de entorno
+  if (location.protocol === 'file:') {
+    setTimeout(() => showMsg('Abre la app con el script «iniciar» (http://localhost), no como archivo: YouTube no reproduce vídeos desde file://.'), 0);
+  }
+
+  render();
+})();
+</script>
+</body>
+</html>
